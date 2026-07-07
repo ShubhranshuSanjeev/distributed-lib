@@ -1,6 +1,7 @@
+use std::ops::Deref;
+
 use crate::{
-    state_machine::Raft,
-    states::{Candidate, Follower, Leader},
+    events::Event, state_machine::Raft, states::{Candidate, Follower, Leader}
 };
 
 /**
@@ -20,6 +21,26 @@ pub enum Transition {
     To(RaftNode),
     Shutdown(String),
 }
+
+
+impl From<Raft<Leader>> for RaftNode {
+    fn from(value: Raft<Leader>) -> Self {
+        RaftNode::Leader(value)
+    }
+}
+
+impl From<Raft<Candidate>> for RaftNode {
+    fn from(value: Raft<Candidate>) -> Self {
+        RaftNode::Candidate(value)
+    }
+}
+
+impl From<Raft<Follower>> for RaftNode {
+    fn from(value: Raft<Follower>) -> Self {
+        RaftNode::Follower(value)
+    }
+}
+
 
 impl From<Raft<Follower>> for Raft<Candidate> {
     fn from(raft: Raft<Follower>) -> Self {
