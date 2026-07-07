@@ -3,11 +3,15 @@ pub mod transitions;
 
 use std::{cell::RefCell, rc::Rc};
 
-use raft_models::{RaftMessage, rpc, state};
+use raft_models::{
+    RaftMessage,
+    rpc::{self, AppendEntriesRequest},
+    state,
+};
 
 use crate::{
     cluster::member::ClusterMemberId,
-    events::{Event, RequestVote, VoteResult},
+    events::{AppendEntries, Event, RequestVote, VoteResult},
     states::{Candidate, Follower, Leader, RaftSharedState},
 };
 
@@ -173,6 +177,29 @@ impl Raft<Leader> {
     }
     pub fn get_leader_state_mut<'a>(&'a mut self) -> &'a mut state::LeaderState {
         self.node.get_state_mut()
+    }
+    pub fn send_heartbeat(&self) -> Result<(), String> {
+        let request_payload = {
+            let ctx = self.shared_state.borrow();
+            let (last_log_index, last_log_term) = ctx
+                .server_state
+                .log
+                .last()
+                .map(|l| (l.index, l.term))
+                .unwrap_or((0, ctx.server_state.current_term));
+            AppendEntriesRequest {
+                term: self.current_term(),
+                leader_id: self.my_id(),
+                prev_log_index: last_log_index,
+                prev_log_term: last_log_term,
+                entries: vec![],
+                leader_commit_index: self.commit_index(),
+            }
+        };
+        self.send(Event::AppendEntries(AppendEntries {
+            req: request_payload,
+        }))
+        .map_err(|_| format!("Failed to send heartbeat message"))
     }
 }
 
