@@ -9,7 +9,7 @@ use crate::{
     states::{Candidate, Follower, Leader},
 };
 
-trait Handle<E> {
+pub trait Handle<E> {
     fn handle(self, event: E) -> Transition;
 }
 
@@ -20,8 +20,10 @@ impl Handle<Tick> for Raft<Follower> {
     fn handle(self, _: Tick) -> Transition {
         if self.election_timed_out() {
             let candidate = Raft::<Candidate>::from(self);
-            candidate.request_votes();
-            Transition::To(RaftNode::Candidate(candidate))
+            match candidate.request_votes() {
+                Ok(_) => Transition::To(RaftNode::Candidate(candidate)),
+                Err(e) => Transition::Shutdown(e),
+            }
         } else {
             Transition::To(RaftNode::Follower(self))
         }
@@ -39,12 +41,7 @@ impl Handle<RequestVote> for Raft<Follower> {
             response: vote_result,
         })) {
             Ok(_) => Transition::To(RaftNode::Follower(self)),
-            Err(_) => {
-                // TODO: add a connection error type
-                // re-establish channels between server and core
-                // or restart the server completely
-                Transition::Shutdown("Failed to send VoteResult event to server".to_string())
-            }
+            Err(_) => Transition::Shutdown("Failed to send VoteResult event to server".to_string()),
         }
     }
 }
@@ -60,11 +57,7 @@ impl Handle<AppendEntries> for Raft<Follower> {
             response: append_result,
         })) {
             Ok(_) => Transition::To(RaftNode::Follower(self)),
-            Err(_) => {
-                // re-establish channels between server and core
-                // or restart the server completely
-                Transition::Shutdown("failed to send append result".to_string())
-            }
+            Err(_) => Transition::Shutdown("failed to send append result".to_string()),
         }
     }
 }
@@ -81,6 +74,13 @@ impl Handle<VoteResult> for Raft<Follower> {
     }
 }
 
+impl Handle<ClientRequest> for Raft<Follower> {
+    fn handle(self, _: ClientRequest) -> Transition {
+        // respond with leader info
+        todo!()
+    }
+}
+
 // _____________ Handle impls for Candidate ____________________
 //
 
@@ -92,9 +92,13 @@ impl Handle<Tick> for Raft<Candidate> {
             self.increment_votes();
             self.set_max_term_seen(term);
 
-            self.request_votes();
+            match self.request_votes() {
+                Ok(_) => Transition::To(RaftNode::Candidate(self)),
+                Err(e) => Transition::Shutdown(e),
+            }
+        } else {
+            Transition::To(RaftNode::Candidate(self))
         }
-        Transition::To(RaftNode::Candidate(self))
     }
 }
 
@@ -113,11 +117,7 @@ impl Handle<AppendEntries> for Raft<Candidate> {
             },
         })) {
             Ok(_) => Transition::To(RaftNode::Candidate(self)),
-            Err(_) => {
-                // re-establish channels between server and core
-                // or restart the server completely
-                Transition::Shutdown("failed to send append result".to_string())
-            }
+            Err(_) => Transition::Shutdown("failed to send append result".to_string()),
         }
     }
 }
@@ -137,11 +137,7 @@ impl Handle<RequestVote> for Raft<Candidate> {
             },
         })) {
             Ok(_) => Transition::To(RaftNode::Candidate(self)),
-            Err(_) => {
-                // re-establish channels between server and core
-                // or restart the server completely
-                Transition::Shutdown("failed to send append result".to_string())
-            }
+            Err(_) => Transition::Shutdown("failed to send append result".to_string()),
         }
     }
 }
@@ -174,7 +170,15 @@ impl Handle<VoteResult> for Raft<Candidate> {
 
 impl Handle<AppendResult> for Raft<Candidate> {
     fn handle(self, _: AppendResult) -> Transition {
-        Transition::To(self.into())
+        Transition::To(RaftNode::Candidate(self))
+    }
+}
+
+impl Handle<ClientRequest> for Raft<Candidate> {
+    fn handle(self, _: ClientRequest) -> Transition {
+        // What should be done in such a case? return an error or ignore
+        // and let the client retry later
+        unimplemented!()
     }
 }
 
@@ -184,7 +188,7 @@ impl Handle<AppendResult> for Raft<Candidate> {
 impl Handle<Tick> for Raft<Leader> {
     fn handle(self, _: Tick) -> Transition {
         match self.send_heartbeat() {
-            Ok(_) => Transition::To(self.into()),
+            Ok(_) => Transition::To(RaftNode::Leader(self)),
             Err(err) => Transition::Shutdown(err),
         }
     }
@@ -205,11 +209,7 @@ impl Handle<AppendEntries> for Raft<Leader> {
             },
         })) {
             Ok(_) => Transition::To(RaftNode::Leader(self)),
-            Err(_) => {
-                // re-establish channels between server and core
-                // or restart the server completely
-                Transition::Shutdown("failed to send append result".to_string())
-            }
+            Err(_) => Transition::Shutdown("failed to send append result".to_string()),
         }
     }
 }
@@ -229,18 +229,14 @@ impl Handle<RequestVote> for Raft<Leader> {
             },
         })) {
             Ok(_) => Transition::To(RaftNode::Leader(self)),
-            Err(_) => {
-                // re-establish channels between server and core
-                // or restart the server completely
-                Transition::Shutdown("failed to send append result".to_string())
-            }
+            Err(_) => Transition::Shutdown("failed to send append result".to_string()),
         }
     }
 }
 
 impl Handle<VoteResult> for Raft<Leader> {
     fn handle(self, _: VoteResult) -> Transition {
-        Transition::To(self.into())
+        Transition::To(RaftNode::Leader(self))
     }
 }
 

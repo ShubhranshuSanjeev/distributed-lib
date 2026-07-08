@@ -1,7 +1,12 @@
 use std::ops::Deref;
 
 use crate::{
-    events::Event, state_machine::Raft, states::{Candidate, Follower, Leader}
+    events::{
+        AppendEntries, AppendResult, ClientRequest, Event, RequestVote, Tick, VoteResult,
+        handle::Handle,
+    },
+    state_machine::Raft,
+    states::{Candidate, Follower, Leader},
 };
 
 /**
@@ -21,26 +26,6 @@ pub enum Transition {
     To(RaftNode),
     Shutdown(String),
 }
-
-
-impl From<Raft<Leader>> for RaftNode {
-    fn from(value: Raft<Leader>) -> Self {
-        RaftNode::Leader(value)
-    }
-}
-
-impl From<Raft<Candidate>> for RaftNode {
-    fn from(value: Raft<Candidate>) -> Self {
-        RaftNode::Candidate(value)
-    }
-}
-
-impl From<Raft<Follower>> for RaftNode {
-    fn from(value: Raft<Follower>) -> Self {
-        RaftNode::Follower(value)
-    }
-}
-
 
 impl From<Raft<Follower>> for Raft<Candidate> {
     fn from(raft: Raft<Follower>) -> Self {
@@ -88,6 +73,76 @@ impl From<Raft<Leader>> for Raft<Follower> {
             node: Follower::new(),
             to_server: raft.to_server,
             from_server: raft.from_server,
+        }
+    }
+}
+
+impl Handle<Tick> for RaftNode {
+    fn handle(self, event: Tick) -> Transition {
+        match self {
+            RaftNode::Follower(raft) => raft.handle(event),
+            RaftNode::Candidate(raft) => raft.handle(event),
+            RaftNode::Leader(raft) => raft.handle(event),
+        }
+    }
+}
+
+impl Handle<AppendEntries> for RaftNode {
+    fn handle(self, event: AppendEntries) -> Transition {
+        match self {
+            RaftNode::Follower(raft) => raft.handle(event),
+            RaftNode::Candidate(raft) => raft.handle(event),
+            RaftNode::Leader(raft) => raft.handle(event),
+        }
+    }
+}
+
+impl Handle<RequestVote> for RaftNode {
+    fn handle(self, event: RequestVote) -> Transition {
+        match self {
+            RaftNode::Follower(raft) => raft.handle(event),
+            RaftNode::Candidate(raft) => raft.handle(event),
+            RaftNode::Leader(raft) => raft.handle(event),
+        }
+    }
+}
+
+impl Handle<VoteResult> for RaftNode {
+    fn handle(self, event: VoteResult) -> Transition {
+        match self {
+            RaftNode::Follower(raft) => raft.handle(event),
+            RaftNode::Candidate(raft) => raft.handle(event),
+            RaftNode::Leader(raft) => raft.handle(event),
+        }
+    }
+}
+
+impl Handle<AppendResult> for RaftNode {
+    fn handle(self, event: AppendResult) -> Transition {
+        match self {
+            RaftNode::Follower(raft) => raft.handle(event),
+            RaftNode::Candidate(raft) => raft.handle(event),
+            RaftNode::Leader(raft) => raft.handle(event),
+        }
+    }
+}
+
+impl Handle<ClientRequest> for RaftNode {
+    fn handle(self, event: ClientRequest) -> Transition {
+        match self {
+            RaftNode::Follower(raft) => raft.handle(event),
+            RaftNode::Candidate(raft) => raft.handle(event),
+            RaftNode::Leader(raft) => raft.handle(event),
+        }
+    }
+}
+
+impl RaftNode {
+    pub fn try_recv(&mut self) -> Result<Event, std::sync::mpsc::TryRecvError> {
+        match self {
+            RaftNode::Follower(raft) => raft.try_receive(),
+            RaftNode::Candidate(raft) => raft.try_receive(),
+            RaftNode::Leader(raft) => raft.try_receive(),
         }
     }
 }
